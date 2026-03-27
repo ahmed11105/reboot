@@ -1,139 +1,79 @@
-export type DayMode = "minimum" | "standard" | "high";
-
+// Quest types
+export type QuestTier = "bed" | "indoor" | "outdoor";
+export type QuestCategory = "mindfulness" | "hydration" | "movement" | "social" | "productivity" | "explore" | "fitness" | "creative";
+export type QuestStatus = "available" | "active" | "verifying" | "completed" | "expired";
 export type EnergyLevel = "low" | "medium" | "high";
 
-export type MovementPhase = 1 | 2;
-
-export type MealType = "breakfast" | "lunch" | "dinner" | "snack";
-
-export type MovementType = "walk" | "gym";
-
-export type MedicationType = "apixaban_morning" | "apixaban_evening" | "elvanse";
-
-export interface Profile {
-  id: string;
-  user_id: string;
-  display_name: string;
-  wake_time: string | null; // HH:mm
-  movement_phase: MovementPhase;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface DailyLog {
-  id: string;
-  user_id: string;
-  date: string; // YYYY-MM-DD
-  wake_time: string | null; // actual wake time HH:mm
-  energy_level: EnergyLevel | null;
-  day_mode: DayMode;
-  elvanse_taken: boolean;
-  created_at: string;
-  updated_at: string;
-}
-
-export interface Meal {
-  id: string;
-  user_id: string;
-  daily_log_id: string;
-  meal_type: MealType;
-  description: string;
-  logged_at: string;
-}
-
-export interface HydrationLog {
-  id: string;
-  user_id: string;
-  daily_log_id: string;
-  amount_ml: number;
-  logged_at: string;
-}
-
-export interface MedicationLog {
-  id: string;
-  user_id: string;
-  daily_log_id: string;
-  medication_type: MedicationType;
-  taken: boolean;
-  scheduled_time: string;
-  logged_at: string;
-}
-
-export interface MovementLog {
-  id: string;
-  user_id: string;
-  daily_log_id: string;
-  movement_type: MovementType;
-  duration_minutes: number;
-  notes: string | null;
-  logged_at: string;
-}
-
-export interface XpEvent {
-  id: string;
-  user_id: string;
-  daily_log_id: string;
-  action: string;
-  xp_amount: number;
-  created_at: string;
-}
-
-// Engine types
-export interface NextAction {
+export interface Quest {
   id: string;
   title: string;
-  reason: string;
-  category: "medication" | "meal" | "hydration" | "movement" | "rest";
-  priority: number;
+  description: string;
+  tier: QuestTier;
+  category: QuestCategory;
+  baseXp: number;
+  timeMinutes: number; // time limit to complete
+  requiresGps: boolean;
+  minDistanceMeters?: number; // minimum distance from home for outdoor verification
   icon: string;
 }
 
+export interface ActiveQuest {
+  questId: string;
+  startedAt: string;
+  expiresAt: string;
+  status: QuestStatus;
+  verifiedAt?: string;
+  gpsVerified: boolean;
+  xpEarned: number;
+}
+
+export interface CompletedQuest {
+  id: string;
+  questId: string;
+  completedAt: string;
+  gpsVerified: boolean;
+  xpEarned: number;
+  tier: QuestTier;
+}
+
+export interface UserProfile {
+  id: string;
+  displayName: string;
+  homeLocation: { lat: number; lng: number } | null;
+  homeLocationSet: boolean;
+  level: number;
+  totalXp: number;
+  createdAt: string;
+  onboardingComplete: boolean;
+}
+
+export interface DailyState {
+  date: string;
+  energyLevel: EnergyLevel | null;
+  questsCompleted: CompletedQuest[];
+  activeQuest: ActiveQuest | null;
+  dailyBonusClaimed: boolean;
+}
+
 export interface DayProgress {
-  meals: { current: number; target: number };
-  hydration: { current: number; target: number }; // ml
-  movement: { current: number; target: number }; // minutes
-  medications: { taken: number; total: number };
-  xp: number;
+  bedQuests: number;
+  indoorQuests: number;
+  outdoorQuests: number;
+  totalXpToday: number;
   streak: number;
   level: number;
+  xpInLevel: number;
+  xpForNext: number;
 }
 
-export interface DayState {
-  dailyLog: DailyLog | null;
-  meals: Meal[];
-  hydration: HydrationLog[];
-  medications: MedicationLog[];
-  movements: MovementLog[];
-  xpEvents: XpEvent[];
-  profile: Profile | null;
-}
+// XP Multipliers
+export const XP_MULTIPLIERS: Record<QuestTier, number> = {
+  bed: 1,
+  indoor: 1.5,
+  outdoor: 3,
+};
 
-export interface MealSuggestion {
-  name: string;
-  description: string;
-  type: MealType;
-  effort: "minimal" | "easy" | "medium";
-  tags: string[];
-}
+export const GPS_BONUS_MULTIPLIER = 1.5; // extra 50% for GPS-verified outdoor quests
 
-export interface GymExercise {
-  name: string;
-  sets: number;
-  reps: string;
-  notes: string;
-}
-
-export interface GymDay {
-  name: string;
-  focus: string;
-  exercises: GymExercise[];
-}
-
-export interface Mission {
-  id: string;
-  title: string;
-  description: string;
-  xp: number;
-  category: "meal" | "hydration" | "movement" | "medication" | "routine";
-  check: (state: DayState) => boolean;
-}
+// Level thresholds
+export const XP_PER_LEVEL = 500;

@@ -3,37 +3,33 @@
 import { useState, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { getTotalXp, getCompletedDates, getXpEvents, getDayState } from "@/lib/store";
-import { getLevelFromXp, getLevelTitle, calculateStreak, generateDailyMissions } from "@/lib/engine/xp";
-import { Trophy, Zap, Flame, Calendar, Target, Star } from "lucide-react";
+import {
+  getProfile, getLevelInfo, getLevelTitle, getStreak, getTodayXp,
+  getTodayQuestCounts, getAllTimeStats, getDailyState,
+} from "@/lib/store";
+import { getQuestById } from "@/lib/data/quests";
+import { QuestCard } from "@/components/quest-card";
+import { Trophy, Zap, Flame, Calendar, MapPin, Star, Target, Shield } from "lucide-react";
 
 export default function ProgressPage() {
   const [totalXp, setTotalXp] = useState(0);
   const [streak, setStreak] = useState(0);
-  const [completedDays, setCompletedDays] = useState(0);
   const [todayXp, setTodayXp] = useState(0);
-  const [missions, setMissions] = useState<{ title: string; done: boolean; xp: number }[]>([]);
+  const [counts, setCounts] = useState({ bed: 0, indoor: 0, outdoor: 0 });
+  const [stats, setStats] = useState({ totalQuests: 0, outdoorQuests: 0, gpsVerified: 0, daysActive: 0 });
 
   useEffect(() => {
-    const total = getTotalXp();
-    const dates = getCompletedDates();
-    const todayEvents = getXpEvents();
-    const state = getDayState();
-    const dailyMissions = generateDailyMissions(state);
-
-    setTotalXp(total);
-    setStreak(calculateStreak(dates));
-    setCompletedDays(dates.length);
-    setTodayXp(todayEvents.reduce((sum, e) => sum + e.xp_amount, 0));
-    setMissions(dailyMissions.map((m) => ({
-      title: m.title,
-      done: m.check(state),
-      xp: m.xp,
-    })));
+    const profile = getProfile();
+    setTotalXp(profile.totalXp);
+    setStreak(getStreak());
+    setTodayXp(getTodayXp());
+    setCounts(getTodayQuestCounts());
+    setStats(getAllTimeStats());
   }, []);
 
-  const { level, xpInLevel, xpForNext } = getLevelFromXp(totalXp);
+  const { level, xpInLevel, xpForNext } = getLevelInfo(totalXp);
   const title = getLevelTitle(level);
+  const completedToday = getDailyState().questsCompleted;
 
   return (
     <div className="space-y-4">
@@ -42,7 +38,7 @@ export default function ProgressPage() {
         Progress
       </h1>
 
-      {/* Level card */}
+      {/* Level */}
       <Card className="border-emerald-500/20 bg-gradient-to-br from-emerald-950/30 to-background">
         <CardContent className="p-6 text-center">
           <div className="inline-flex items-center justify-center h-16 w-16 rounded-full bg-emerald-500/20 mb-3">
@@ -68,7 +64,7 @@ export default function ProgressPage() {
       </Card>
 
       {/* Stats grid */}
-      <div className="grid grid-cols-3 gap-2">
+      <div className="grid grid-cols-2 gap-2">
         <Card>
           <CardContent className="p-3 text-center">
             <Flame className="h-5 w-5 text-amber-400 mx-auto mb-1" />
@@ -78,61 +74,81 @@ export default function ProgressPage() {
         </Card>
         <Card>
           <CardContent className="p-3 text-center">
-            <Calendar className="h-5 w-5 text-blue-400 mx-auto mb-1" />
-            <p className="text-2xl font-bold font-mono">{completedDays}</p>
-            <p className="text-[10px] text-muted-foreground">Days Active</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 text-center">
             <Zap className="h-5 w-5 text-emerald-400 mx-auto mb-1" />
             <p className="text-2xl font-bold font-mono">+{todayXp}</p>
             <p className="text-[10px] text-muted-foreground">Today's XP</p>
           </CardContent>
         </Card>
+        <Card>
+          <CardContent className="p-3 text-center">
+            <Target className="h-5 w-5 text-blue-400 mx-auto mb-1" />
+            <p className="text-2xl font-bold font-mono">{stats.totalQuests}</p>
+            <p className="text-[10px] text-muted-foreground">Total Quests</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3 text-center">
+            <Shield className="h-5 w-5 text-amber-400 mx-auto mb-1" />
+            <p className="text-2xl font-bold font-mono">{stats.gpsVerified}</p>
+            <p className="text-[10px] text-muted-foreground">GPS Verified</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3 text-center">
+            <MapPin className="h-5 w-5 text-purple-400 mx-auto mb-1" />
+            <p className="text-2xl font-bold font-mono">{stats.outdoorQuests}</p>
+            <p className="text-[10px] text-muted-foreground">Outdoor Quests</p>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent className="p-3 text-center">
+            <Calendar className="h-5 w-5 text-emerald-400 mx-auto mb-1" />
+            <p className="text-2xl font-bold font-mono">{stats.daysActive}</p>
+            <p className="text-[10px] text-muted-foreground">Days Active</p>
+          </CardContent>
+        </Card>
       </div>
 
-      {/* Missions */}
-      <div className="space-y-2">
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-          Today's Missions
-        </p>
-        {missions.map((m) => (
-          <Card key={m.title} className={m.done ? "border-emerald-500/30 bg-emerald-950/10" : ""}>
-            <CardContent className="flex items-center justify-between p-3">
-              <div className="flex items-center gap-3">
-                <div className={`h-5 w-5 rounded-full border-2 flex items-center justify-center ${
-                  m.done ? "border-emerald-400 bg-emerald-400" : "border-muted-foreground"
-                }`}>
-                  {m.done && <span className="text-xs text-background font-bold">✓</span>}
-                </div>
-                <p className={`text-sm ${m.done ? "line-through text-muted-foreground" : ""}`}>
-                  {m.title}
-                </p>
-              </div>
-              <Badge variant="outline" className="text-xs font-mono">
-                +{m.xp}
-              </Badge>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
-
-      {/* Motivational note */}
-      <Card className="border-border/30">
-        <CardContent className="p-4 text-center">
-          <p className="text-sm text-muted-foreground">
-            {streak === 0
-              ? "Every journey starts somewhere. Log one meal and some water to start a streak."
-              : streak < 3
-                ? "You're building momentum. Keep showing up."
-                : streak < 7
-                  ? "Consistency is everything. You're doing it."
-                  : "Incredible consistency. Your future self is grateful."
-            }
-          </p>
+      {/* XP Multiplier explainer */}
+      <Card className="border-border/50">
+        <CardContent className="p-4 space-y-2">
+          <p className="text-sm font-medium">XP Multipliers</p>
+          <div className="space-y-1.5 text-xs">
+            <div className="flex justify-between">
+              <span className="text-purple-300">🛏️ Bed quests</span>
+              <span className="font-mono">1x XP</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-blue-300">🏠 Indoor quests</span>
+              <span className="font-mono">1.5x XP</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-amber-300">🌍 Outdoor quests</span>
+              <span className="font-mono">3x XP</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-emerald-300">🛰️ GPS verified outdoor</span>
+              <span className="font-mono">4.5x XP</span>
+            </div>
+          </div>
         </CardContent>
       </Card>
+
+      {/* Today's completed */}
+      {completedToday.length > 0 && (
+        <div className="space-y-2">
+          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Completed Today
+          </p>
+          {completedToday.map((cq) => {
+            const quest = getQuestById(cq.questId);
+            if (!quest) return null;
+            return (
+              <QuestCard key={cq.id} quest={quest} completed compact />
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

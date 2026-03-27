@@ -2,15 +2,12 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, UtensilsCrossed, Droplets, Footprints, Trophy, Settings } from "lucide-react";
+import { Swords, Trophy, Settings } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const links = [
-  { href: "/", icon: LayoutDashboard, label: "Home" },
-  { href: "/meals", icon: UtensilsCrossed, label: "Meals" },
-  { href: "/hydration", icon: Droplets, label: "Water" },
-  { href: "/movement", icon: Footprints, label: "Move" },
-  { href: "/progress", icon: Trophy, label: "XP" },
+  { href: "/", icon: Swords, label: "Quests" },
+  { href: "/progress", icon: Trophy, label: "Progress" },
   { href: "/settings", icon: Settings, label: "Settings" },
 ];
 
@@ -19,7 +16,7 @@ export function BottomNav() {
 
   return (
     <nav className="fixed bottom-0 left-0 right-0 z-50 border-t border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
-      <div className="mx-auto flex max-w-md items-center justify-around py-2">
+      <div className="mx-auto flex max-w-md items-center justify-around py-2.5">
         {links.map(({ href, icon: Icon, label }) => {
           const active = href === "/" ? pathname === "/" : pathname.startsWith(href);
           return (
@@ -27,7 +24,7 @@ export function BottomNav() {
               key={href}
               href={href}
               className={cn(
-                "flex flex-col items-center gap-0.5 px-2 py-1 text-xs transition-colors",
+                "flex flex-col items-center gap-0.5 px-4 py-1 text-xs transition-colors",
                 active
                   ? "text-foreground"
                   : "text-muted-foreground hover:text-foreground"

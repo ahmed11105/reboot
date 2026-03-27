@@ -1,48 +1,78 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { DayMode, DayProgress, DayState, NextAction } from "@/types";
-import { getDayState, addXpEvent, getCompletedDates, getTotalXp } from "@/lib/store";
-import { getNextActions } from "@/lib/engine/do-this-now";
-import { calculateDayProgress } from "@/lib/engine/day-flow";
-import { getLevelFromXp, calculateStreak, XP_VALUES, generateDailyMissions } from "@/lib/engine/xp";
-import { WakeCheckin } from "@/components/dashboard/wake-checkin";
-import { DoThisNow, NoActions } from "@/components/dashboard/do-this-now";
-import { ProgressRings } from "@/components/dashboard/progress-rings";
-import { DayModeBadge } from "@/components/dashboard/day-mode-badge";
-import { QuickActions } from "@/components/dashboard/quick-actions";
+import { Quest, ActiveQuest as ActiveQuestType, QuestTier } from "@/types";
+import {
+  getProfile, getDailyState, getActiveQuest, startQuest, getTodayXp,
+  getTodayQuestCounts, getLevelInfo, getStreak,
+} from "@/lib/store";
+import { getRandomQuests, getQuestsByTier } from "@/lib/data/quests";
+import { Onboarding } from "@/components/onboarding";
+import { QuestCard } from "@/components/quest-card";
+import { ActiveQuestView } from "@/components/active-quest";
 import { Card, CardContent } from "@/components/ui/card";
-import { Zap, Flame, Trophy } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Zap, Flame, RefreshCw } from "lucide-react";
 
-export default function DashboardPage() {
-  const [state, setState] = useState<DayState | null>(null);
-  const [actions, setActions] = useState<NextAction[]>([]);
-  const [progress, setProgress] = useState<DayProgress | null>(null);
-  const [showCheckin, setShowCheckin] = useState(false);
+type FilterTier = "all" | QuestTier;
+
+export default function HomePage() {
+  const [ready, setReady] = useState(false);
+  const [onboarded, setOnboarded] = useState(false);
+  const [activeQuest, setActiveQuest] = useState<ActiveQuestType | null>(null);
+  const [quests, setQuests] = useState<Quest[]>([]);
+  const [filter, setFilter] = useState<FilterTier>("all");
+  const [todayXp, setTodayXp] = useState(0);
+  const [counts, setCounts] = useState({ bed: 0, indoor: 0, outdoor: 0 });
+  const [level, setLevel] = useState(1);
+  const [xpInLevel, setXpInLevel] = useState(0);
+  const [xpForNext, setXpForNext] = useState(500);
+  const [streak, setStreak] = useState(0);
+  const [displayName, setDisplayName] = useState("");
 
   const refresh = useCallback(() => {
-    const s = getDayState();
-    setState(s);
-    setActions(getNextActions(s));
-    setProgress(calculateDayProgress(s));
-    setShowCheckin(!s.dailyLog?.wake_time);
+    const profile = getProfile();
+    setOnboarded(profile.onboardingComplete);
+    setDisplayName(profile.displayName);
 
-    // Auto-award XP for completed missions
-    const missions = generateDailyMissions(s);
-    missions.forEach((m) => {
-      if (m.check(s)) {
-        addXpEvent(`mission_${m.id}`, m.xp);
-      }
-    });
-  }, []);
+    const active = getActiveQuest();
+    setActiveQuest(active);
+
+    setTodayXp(getTodayXp());
+    setCounts(getTodayQuestCounts());
+    setStreak(getStreak());
+
+    const info = getLevelInfo(profile.totalXp);
+    setLevel(info.level);
+    setXpInLevel(info.xpInLevel);
+    setXpForNext(info.xpForNext);
+
+    // Load quests based on filter
+    const completedIds = getDailyState().questsCompleted.map((q) => q.questId);
+    const available = getQuestsByTier(filter).filter((q) => !completedIds.includes(q.id));
+    setQuests(available);
+
+    setReady(true);
+  }, [filter]);
 
   useEffect(() => {
     refresh();
-    const interval = setInterval(refresh, 30000); // refresh every 30s
-    return () => clearInterval(interval);
   }, [refresh]);
 
-  if (!state || !progress) {
+  function handleStartQuest(quest: Quest) {
+    startQuest(quest.id, quest.timeMinutes);
+    refresh();
+  }
+
+  function shuffleQuests() {
+    const completedIds = getDailyState().questsCompleted.map((q) => q.questId);
+    const available = getQuestsByTier(filter).filter((q) => !completedIds.includes(q.id));
+    const shuffled = [...available].sort(() => Math.random() - 0.5);
+    setQuests(shuffled);
+  }
+
+  if (!ready) {
     return (
       <div className="flex items-center justify-center h-64">
         <p className="text-muted-foreground">Loading...</p>
@@ -50,31 +80,21 @@ export default function DashboardPage() {
     );
   }
 
-  if (showCheckin) {
-    return (
-      <div className="space-y-4">
-        <h1 className="text-2xl font-bold">Welcome back</h1>
-        <p className="text-muted-foreground">Let's set up your day.</p>
-        <WakeCheckin onComplete={() => { refresh(); setShowCheckin(false); }} />
-      </div>
-    );
+  if (!onboarded) {
+    return <Onboarding onComplete={refresh} />;
   }
-
-  const totalXp = getTotalXp();
-  const { level, xpInLevel, xpForNext } = getLevelFromXp(totalXp);
-  const streak = calculateStreak(getCompletedDates());
-  const topAction = actions[0] ?? null;
 
   return (
     <div className="space-y-4">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold">Reboot</h1>
-          <DayModeBadge
-            mode={state.dailyLog?.day_mode ?? "standard"}
-            onModeChange={() => refresh()}
-          />
+          <h1 className="text-xl font-bold">
+            {getGreeting()}, {displayName}
+          </h1>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {todayXp > 0 ? `+${todayXp} XP today` : "No XP yet — pick a quest"}
+          </p>
         </div>
         <div className="flex items-center gap-3 text-sm">
           {streak > 0 && (
@@ -90,90 +110,114 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Do This Now */}
-      {topAction ? <DoThisNow action={topAction} /> : <NoActions />}
-
-      {/* Progress Rings */}
-      <Card>
-        <CardContent className="p-4">
-          <ProgressRings progress={progress} />
-        </CardContent>
-      </Card>
-
-      {/* Quick Actions */}
-      <QuickActions onAction={refresh} />
-
       {/* XP Bar */}
       <Card>
-        <CardContent className="p-4">
-          <div className="flex items-center justify-between text-sm mb-2">
-            <span className="text-muted-foreground">Today's XP</span>
-            <span className="font-mono font-bold text-emerald-400">
-              +{state.xpEvents.reduce((sum, e) => sum + e.xp_amount, 0)} XP
-            </span>
-          </div>
+        <CardContent className="p-3">
           <div className="h-2 rounded-full bg-muted overflow-hidden">
             <div
               className="h-full rounded-full bg-emerald-500 transition-all duration-500"
               style={{ width: `${(xpInLevel / xpForNext) * 100}%` }}
             />
           </div>
-          <p className="text-xs text-muted-foreground mt-1">
+          <p className="text-[10px] text-muted-foreground mt-1 text-center">
             {xpInLevel} / {xpForNext} XP to Level {level + 1}
           </p>
         </CardContent>
       </Card>
 
-      {/* Upcoming Actions */}
-      {actions.length > 1 && (
-        <div className="space-y-2">
-          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-            Coming up
-          </p>
-          {actions.slice(1, 4).map((action) => (
-            <Card key={action.id} className="border-border/50">
-              <CardContent className="flex items-center gap-3 p-3">
-                <div className="h-2 w-2 rounded-full bg-muted-foreground" />
-                <div>
-                  <p className="text-sm font-medium">{action.title}</p>
-                  <p className="text-xs text-muted-foreground">{action.reason}</p>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
+      {/* Quest counts */}
+      <div className="grid grid-cols-3 gap-2">
+        <Card className="border-purple-500/20 bg-purple-950/10">
+          <CardContent className="p-2 text-center">
+            <p className="text-lg font-bold font-mono">{counts.bed}</p>
+            <p className="text-[10px] text-muted-foreground">Bed Quests</p>
+          </CardContent>
+        </Card>
+        <Card className="border-blue-500/20 bg-blue-950/10">
+          <CardContent className="p-2 text-center">
+            <p className="text-lg font-bold font-mono">{counts.indoor}</p>
+            <p className="text-[10px] text-muted-foreground">Indoor</p>
+          </CardContent>
+        </Card>
+        <Card className="border-amber-500/20 bg-amber-950/10">
+          <CardContent className="p-2 text-center">
+            <p className="text-lg font-bold font-mono">{counts.outdoor}</p>
+            <p className="text-[10px] text-muted-foreground">Outdoor</p>
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Active Quest */}
+      {activeQuest && (
+        <ActiveQuestView
+          activeQuest={activeQuest}
+          onComplete={refresh}
+          onCancel={refresh}
+        />
       )}
 
-      {/* Daily Missions */}
-      <div className="space-y-2">
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-          Today's Missions
-        </p>
-        {generateDailyMissions(state).map((mission) => {
-          const done = mission.check(state);
-          return (
-            <Card key={mission.id} className={done ? "border-emerald-500/30 bg-emerald-950/10" : "border-border/50"}>
-              <CardContent className="flex items-center justify-between p-3">
-                <div className="flex items-center gap-3">
-                  <div className={`h-5 w-5 rounded-full border-2 flex items-center justify-center ${
-                    done ? "border-emerald-400 bg-emerald-400" : "border-muted-foreground"
-                  }`}>
-                    {done && <span className="text-xs text-background font-bold">✓</span>}
-                  </div>
-                  <div>
-                    <p className={`text-sm ${done ? "line-through text-muted-foreground" : "font-medium"}`}>
-                      {mission.title}
-                    </p>
-                  </div>
-                </div>
-                <span className={`text-xs font-mono ${done ? "text-emerald-400" : "text-muted-foreground"}`}>
-                  +{mission.xp} XP
-                </span>
-              </CardContent>
-            </Card>
-          );
-        })}
-      </div>
+      {/* Quest Board */}
+      {!activeQuest && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+              Quest Board
+            </p>
+            <Button variant="ghost" size="sm" onClick={shuffleQuests} className="h-7 gap-1 text-xs">
+              <RefreshCw className="h-3 w-3" /> Shuffle
+            </Button>
+          </div>
+
+          {/* Filter */}
+          <div className="flex gap-2">
+            {([
+              { key: "all", label: "All" },
+              { key: "bed", label: "🛏️ Bed" },
+              { key: "indoor", label: "🏠 Indoor" },
+              { key: "outdoor", label: "🌍 Outdoor" },
+            ] as { key: FilterTier; label: string }[]).map(({ key, label }) => (
+              <Button
+                key={key}
+                variant={filter === key ? "default" : "outline"}
+                size="sm"
+                className="text-xs"
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+
+          {/* Quest list */}
+          <div className="space-y-2">
+            {quests.length > 0 ? (
+              quests.map((quest) => (
+                <QuestCard
+                  key={quest.id}
+                  quest={quest}
+                  onClick={() => handleStartQuest(quest)}
+                />
+              ))
+            ) : (
+              <Card>
+                <CardContent className="p-6 text-center">
+                  <p className="text-muted-foreground">
+                    All {filter === "all" ? "" : `${filter} `}quests completed today!
+                  </p>
+                  <p className="text-xs text-emerald-400 mt-1">Check back tomorrow for new quests.</p>
+                </CardContent>
+              </Card>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
+}
+
+function getGreeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
 }

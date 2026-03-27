@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Reboot — Daily Coach",
-  description: "Your personal daily coaching engine for recovery, structure, and rebuilding.",
+  title: "Reboot — Daily Quest Game",
+  description: "Earn XP for doing things. Play from bed, or go outside for 3x rewards. GPS verified.",
   manifest: "/manifest.json",
 };
 
