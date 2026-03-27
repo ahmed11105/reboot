@@ -1,18 +1,13 @@
 "use client";
 
 import {
-  UserProfile,
-  DailyState,
-  ActiveQuest,
-  CompletedQuest,
-  QuestTier,
-  EnergyLevel,
-  XP_MULTIPLIERS,
-  GPS_BONUS_MULTIPLIER,
-  XP_PER_LEVEL,
+  PlayerProfile, GameState, ClaimedTile, Creature, Structure, StructureType,
+  TileCoord, XP_PER_TILE, XP_PER_LEVEL, COINS_PER_TILE, CREATURE_XP_PER_LEVEL,
+  STRUCTURE_INFO,
 } from "@/types";
+import { tileKey } from "./tiles";
 
-// Generic localStorage helpers
+// ===== Helpers =====
 function getItem<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
   try {
@@ -32,146 +27,201 @@ function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function todayStr(): string {
-  return new Date().toISOString().split("T")[0];
-}
-
 // ===== PROFILE =====
-
-export function getProfile(): UserProfile {
-  return getItem<UserProfile>("reboot_profile", {
+export function getProfile(): PlayerProfile {
+  return getItem<PlayerProfile>("reboot_profile", {
     id: "local",
     displayName: "",
     homeLocation: null,
-    homeLocationSet: false,
+    currentLocation: null,
+    adminMode: false,
     level: 1,
     totalXp: 0,
-    createdAt: new Date().toISOString(),
+    coins: 100, // starter coins
     onboardingComplete: false,
+    starterCreature: null,
+    createdAt: new Date().toISOString(),
   });
 }
 
-export function updateProfile(updates: Partial<UserProfile>): UserProfile {
+export function updateProfile(updates: Partial<PlayerProfile>): PlayerProfile {
   const profile = { ...getProfile(), ...updates };
   setItem("reboot_profile", profile);
   return profile;
 }
 
-export function setHomeLocation(lat: number, lng: number): UserProfile {
-  return updateProfile({
-    homeLocation: { lat, lng },
-    homeLocationSet: true,
+// ===== GAME STATE =====
+export function getGameState(): GameState {
+  return getItem<GameState>("reboot_game", {
+    tiles: [],
+    creatures: [],
+    totalTilesClaimed: 0,
   });
 }
 
-// ===== DAILY STATE =====
-
-function dailyKey(date?: string) {
-  return `reboot_day_${date ?? todayStr()}`;
+function saveGameState(state: GameState): void {
+  setItem("reboot_game", state);
 }
 
-export function getDailyState(date?: string): DailyState {
-  const d = date ?? todayStr();
-  return getItem<DailyState>(dailyKey(d), {
-    date: d,
-    energyLevel: null,
-    questsCompleted: [],
-    activeQuest: null,
-    dailyBonusClaimed: false,
-  });
+// ===== TILES =====
+export function getClaimedTilesMap(): Map<string, ClaimedTile> {
+  const state = getGameState();
+  const map = new Map<string, ClaimedTile>();
+  state.tiles.forEach((t) => map.set(tileKey(t), t));
+  return map;
 }
 
-export function updateDailyState(updates: Partial<DailyState>, date?: string): DailyState {
-  const state = { ...getDailyState(date), ...updates };
-  setItem(dailyKey(date), state);
-  return state;
+export function isTileClaimed(tile: TileCoord): boolean {
+  const map = getClaimedTilesMap();
+  return map.has(tileKey(tile));
 }
 
-// ===== QUESTS =====
+export function claimTile(tile: TileCoord): { success: boolean; xpGained: number; coinsGained: number } {
+  const state = getGameState();
+  const key = tileKey(tile);
 
-export function startQuest(questId: string, timeMinutes: number): ActiveQuest {
-  const now = new Date();
-  const expires = new Date(now.getTime() + timeMinutes * 60000);
-  const active: ActiveQuest = {
-    questId,
-    startedAt: now.toISOString(),
-    expiresAt: expires.toISOString(),
-    status: "active",
-    gpsVerified: false,
-    xpEarned: 0,
-  };
-  updateDailyState({ activeQuest: active });
-  return active;
-}
-
-export function completeQuest(
-  questId: string,
-  tier: QuestTier,
-  baseXp: number,
-  gpsVerified: boolean
-): CompletedQuest {
-  // Calculate XP with multipliers
-  let xp = baseXp * XP_MULTIPLIERS[tier];
-  if (gpsVerified && tier === "outdoor") {
-    xp *= GPS_BONUS_MULTIPLIER;
+  // Already claimed?
+  if (state.tiles.some((t) => tileKey(t) === key)) {
+    return { success: false, xpGained: 0, coinsGained: 0 };
   }
-  xp = Math.round(xp);
 
-  const completed: CompletedQuest = {
-    id: generateId(),
-    questId,
-    completedAt: new Date().toISOString(),
-    gpsVerified,
-    xpEarned: xp,
-    tier,
+  const claimed: ClaimedTile = {
+    x: tile.x,
+    y: tile.y,
+    claimedAt: new Date().toISOString(),
   };
 
-  const state = getDailyState();
-  const questsCompleted = [...state.questsCompleted, completed];
-  updateDailyState({ questsCompleted, activeQuest: null });
+  state.tiles.push(claimed);
+  state.totalTilesClaimed++;
+  saveGameState(state);
 
-  // Update total XP and level
+  // Award XP and coins
   const profile = getProfile();
-  const newTotalXp = profile.totalXp + xp;
-  const newLevel = Math.floor(newTotalXp / XP_PER_LEVEL) + 1;
-  updateProfile({ totalXp: newTotalXp, level: newLevel });
+  const newXp = profile.totalXp + XP_PER_TILE;
+  const newCoins = profile.coins + COINS_PER_TILE;
+  const newLevel = Math.floor(newXp / XP_PER_LEVEL) + 1;
+  updateProfile({ totalXp: newXp, coins: newCoins, level: newLevel });
 
-  return completed;
+  return { success: true, xpGained: XP_PER_TILE, coinsGained: COINS_PER_TILE };
 }
 
-export function cancelQuest(): void {
-  updateDailyState({ activeQuest: null });
-}
-
-export function getActiveQuest(): ActiveQuest | null {
-  const state = getDailyState();
-  if (!state.activeQuest) return null;
-
-  // Check if expired
-  if (new Date(state.activeQuest.expiresAt) < new Date()) {
-    updateDailyState({ activeQuest: null });
-    return null;
+export function claimMultipleTiles(tiles: TileCoord[]): { claimed: number; xp: number; coins: number } {
+  let claimed = 0;
+  let xp = 0;
+  let coins = 0;
+  for (const tile of tiles) {
+    const result = claimTile(tile);
+    if (result.success) {
+      claimed++;
+      xp += result.xpGained;
+      coins += result.coinsGained;
+    }
   }
+  return { claimed, xp, coins };
+}
 
-  return state.activeQuest;
+// ===== STRUCTURES =====
+export function placeStructure(tile: TileCoord, type: StructureType): boolean {
+  const state = getGameState();
+  const key = tileKey(tile);
+  const idx = state.tiles.findIndex((t) => tileKey(t) === key);
+  if (idx === -1) return false; // tile not claimed
+
+  const cost = STRUCTURE_INFO[type].cost;
+  const profile = getProfile();
+  if (profile.coins < cost) return false;
+
+  state.tiles[idx].structure = {
+    type,
+    level: 1,
+    placedAt: new Date().toISOString(),
+  };
+  saveGameState(state);
+  updateProfile({ coins: profile.coins - cost });
+  return true;
+}
+
+export function removeStructure(tile: TileCoord): boolean {
+  const state = getGameState();
+  const key = tileKey(tile);
+  const idx = state.tiles.findIndex((t) => tileKey(t) === key);
+  if (idx === -1 || !state.tiles[idx].structure) return false;
+
+  // Refund half the cost
+  const type = state.tiles[idx].structure!.type;
+  const refund = Math.floor(STRUCTURE_INFO[type].cost / 2);
+  state.tiles[idx].structure = undefined;
+  saveGameState(state);
+  updateProfile({ coins: getProfile().coins + refund });
+  return true;
+}
+
+// ===== CREATURES =====
+export function getCreatures(): Creature[] {
+  return getGameState().creatures;
+}
+
+export function addCreature(name: string, emoji: string): Creature {
+  const state = getGameState();
+  const creature: Creature = {
+    id: generateId(),
+    name,
+    emoji,
+    level: 1,
+    xp: 0,
+    happiness: 80,
+    hunger: 70,
+    createdAt: new Date().toISOString(),
+  };
+  state.creatures.push(creature);
+  saveGameState(state);
+  return creature;
+}
+
+export function feedCreature(id: string): boolean {
+  const state = getGameState();
+  const idx = state.creatures.findIndex((c) => c.id === id);
+  if (idx === -1) return false;
+  state.creatures[idx].hunger = Math.min(100, state.creatures[idx].hunger + 30);
+  state.creatures[idx].happiness = Math.min(100, state.creatures[idx].happiness + 10);
+  state.creatures[idx].xp += 10;
+  // Level up check
+  const c = state.creatures[idx];
+  if (c.xp >= c.level * CREATURE_XP_PER_LEVEL) {
+    state.creatures[idx].level++;
+    state.creatures[idx].xp = 0;
+  }
+  saveGameState(state);
+  return true;
+}
+
+// ===== ADMIN =====
+export function toggleAdmin(): boolean {
+  const profile = getProfile();
+  updateProfile({ adminMode: !profile.adminMode });
+  return !profile.adminMode;
+}
+
+export function adminTeleport(lat: number, lng: number): void {
+  updateProfile({ currentLocation: { lat, lng } });
+}
+
+export function adminGiveXp(amount: number): void {
+  const profile = getProfile();
+  const newXp = profile.totalXp + amount;
+  updateProfile({ totalXp: newXp, level: Math.floor(newXp / XP_PER_LEVEL) + 1 });
+}
+
+export function adminGiveCoins(amount: number): void {
+  const profile = getProfile();
+  updateProfile({ coins: profile.coins + amount });
+}
+
+export function adminSpawnCreature(name: string, emoji: string): Creature {
+  return addCreature(name, emoji);
 }
 
 // ===== STATS =====
-
-export function getTodayXp(): number {
-  const state = getDailyState();
-  return state.questsCompleted.reduce((sum, q) => sum + q.xpEarned, 0);
-}
-
-export function getTodayQuestCounts(): { bed: number; indoor: number; outdoor: number } {
-  const state = getDailyState();
-  return {
-    bed: state.questsCompleted.filter((q) => q.tier === "bed").length,
-    indoor: state.questsCompleted.filter((q) => q.tier === "indoor").length,
-    outdoor: state.questsCompleted.filter((q) => q.tier === "outdoor").length,
-  };
-}
-
 export function getLevelInfo(totalXp: number) {
   const level = Math.floor(totalXp / XP_PER_LEVEL) + 1;
   const xpInLevel = totalXp % XP_PER_LEVEL;
@@ -179,80 +229,29 @@ export function getLevelInfo(totalXp: number) {
 }
 
 export function getLevelTitle(level: number): string {
-  if (level <= 2) return "Beginner";
-  if (level <= 5) return "Getting Started";
-  if (level <= 10) return "Adventurer";
-  if (level <= 20) return "Explorer";
-  if (level <= 35) return "Champion";
-  if (level <= 50) return "Legend";
-  return "Mythic";
+  if (level <= 2) return "Wanderer";
+  if (level <= 5) return "Explorer";
+  if (level <= 10) return "Settler";
+  if (level <= 20) return "Landowner";
+  if (level <= 35) return "Baron";
+  if (level <= 50) return "Lord";
+  return "Emperor";
 }
 
-// ===== STREAKS =====
-
-export function getStreak(): number {
-  if (typeof window === "undefined") return 0;
-  const dates: string[] = [];
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith("reboot_day_")) {
-      const date = key.replace("reboot_day_", "");
-      const state = getItem<DailyState>(key, null as unknown as DailyState);
-      if (state && state.questsCompleted.length >= 1) {
-        dates.push(date);
-      }
-    }
-  }
-
-  if (dates.length === 0) return 0;
-  const sorted = [...dates].sort().reverse();
-  const today = todayStr();
-  const yesterday = new Date(Date.now() - 86400000).toISOString().split("T")[0];
-  if (sorted[0] !== today && sorted[0] !== yesterday) return 0;
-
-  let streak = 1;
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const current = new Date(sorted[i]);
-    const prev = new Date(sorted[i + 1]);
-    const diff = (current.getTime() - prev.getTime()) / 86400000;
-    if (Math.round(diff) === 1) {
-      streak++;
-    } else {
-      break;
-    }
-  }
-  return streak;
-}
-
-// ===== ALL-TIME STATS =====
-
-export function getAllTimeStats() {
-  if (typeof window === "undefined")
-    return { totalQuests: 0, outdoorQuests: 0, gpsVerified: 0, daysActive: 0 };
-
-  let totalQuests = 0;
-  let outdoorQuests = 0;
-  let gpsVerified = 0;
-  let daysActive = 0;
-
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key?.startsWith("reboot_day_")) {
-      const state = getItem<DailyState>(key, null as unknown as DailyState);
-      if (state && state.questsCompleted.length > 0) {
-        daysActive++;
-        totalQuests += state.questsCompleted.length;
-        outdoorQuests += state.questsCompleted.filter((q) => q.tier === "outdoor").length;
-        gpsVerified += state.questsCompleted.filter((q) => q.gpsVerified).length;
-      }
-    }
-  }
-
-  return { totalQuests, outdoorQuests, gpsVerified, daysActive };
+export function getStats() {
+  const state = getGameState();
+  const profile = getProfile();
+  return {
+    tilesClaimed: state.tiles.length,
+    structures: state.tiles.filter((t) => t.structure).length,
+    creatures: state.creatures.length,
+    totalXp: profile.totalXp,
+    coins: profile.coins,
+    level: profile.level,
+  };
 }
 
 // ===== RESET =====
-
 export function resetAllData(): void {
   if (typeof window === "undefined") return;
   const keys: string[] = [];
